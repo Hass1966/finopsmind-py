@@ -1,0 +1,27 @@
+# Local stack: Postgres, the API, and Ollama for a fully offline LLM. Matches the cloud topology.
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: finops
+      POSTGRES_PASSWORD: finops
+      POSTGRES_DB: finopsmind
+    ports: ["5432:5432"]
+
+  ollama:
+    image: ollama/ollama
+    ports: ["11434:11434"]
+    volumes: ["ollama:/root/.ollama"]
+
+  api:
+    build: .
+    depends_on: [db, ollama]
+    environment:
+      FINOPSMIND_DATABASE_URL: postgresql+psycopg://finops:finops@db:5432/finopsmind
+      FINOPSMIND_LLM_PROVIDER: ollama
+      FINOPSMIND_LLM_MODEL: llama3.1
+      OLLAMA_HOST: http://ollama:11434
+    ports: ["8080:8080"]
+
+volumes:
+  ollama: {}

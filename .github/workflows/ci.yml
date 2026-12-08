@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push: { branches: [main] }
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { python: ["3.11", "3.12", "3.13"] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "${{ matrix.python }}" }
+      - run: pip install -e ".[dev]"
+      - run: ruff check src tests
+      - run: pytest --cov=finopsmind --cov-report=term-missing
+
+  image:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t finopsmind:${{ github.sha }} .
+
+  terraform:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { cloud: [aws, azure] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform -chdir=infra/${{ matrix.cloud }} init -backend=false
+      - run: terraform -chdir=infra/${{ matrix.cloud }} validate
