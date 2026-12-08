@@ -6,7 +6,7 @@ Python 3.11+, MCP SDK 2.x (`from mcp.server.mcpserver import MCPServer`; `from m
 * All data is synthetic. Never add real client, employer or personal data.
 * Rules decide, the LLM explains (docs/adr/0002). Never let model output choose an action.
 * Modules communicate only through MCP tools (docs/adr/0001). No cross module imports of stores.
-* Every change: `ruff check src tests` and `pytest` must pass. Add tests with every feature.
+* Every change: `ruff check src tests`, `pytest` and (for ui/) `npm run build` must pass. Add tests with every feature.
 * Keep docs/architecture.md and README in step with the code.
 
 ## Architecture in one breath
@@ -23,4 +23,4 @@ remediation module may change anything. See docs/architecture.md and docs/adr/.
 6. Persist the remediation queue and learned patterns in Postgres (own schema per module).
 7. ServiceNow MCP module: create change requests for approved remediation actions.
 8. Tool calling agent mode: `Supervisor.ask(question)` lets the LLM pick read only tools; the risk policy still gates actions.
-9. Minimal UI: single page served by FastAPI showing spend by source, findings by approval status, anomalies, 6R table, and alerts.
+9. UI: add a spend trend chart, a learned patterns screen with dismiss, and run history. Keep `ui/` building with `npm run build`.

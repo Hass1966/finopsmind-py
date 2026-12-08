@@ -33,14 +33,27 @@ flowchart LR
 
 Full logical view, agent table, agent sequence, source integration details, and AWS and Azure deployment diagrams: **[docs/architecture.md](docs/architecture.md)**.
 
+## Screens
+
+| Overview | Findings and approvals |
+|---|---|
+| ![Overview](docs/images/overview.png) | ![Approvals](docs/images/approvals.png) |
+| **Agent run (trace and supervisor alerts)** | **Modernisation (6R)** |
+| ![Agent run](docs/images/agent-run.png) | ![Modernisation](docs/images/modernisation.png) |
+
+React 19 + TypeScript + Vite, in [`ui/`](ui). The UI only talks to the API, and the API only talks to modules through MCP, so approving an action in the browser goes through the same `approve` tool an agent would use.
+
 ## Quick start (local, no cloud account needed)
 
 ```bash
 pip install -e ".[dev]"
 finopsmind-seed                 # synthetic cloud estate (SaaS and ERP spend arrive via source modules)
 pytest                          # rules, policy, MCP contracts, agents and supervisor guardrails
-finopsmind-api                  # http://localhost:8080/docs  then POST /review
+finopsmind-api                  # API on http://localhost:8080 (docs at /docs)
+cd ui && npm install && npm run dev   # UI on http://localhost:5173, proxies /api to :8080
 ```
+
+Then click **Load demo estate** and **Run agents**. `npm run build` in `ui/` makes the API serve the UI itself on :8080, which is how the container runs.
 
 With a local model: `docker compose up` (Postgres + Ollama + API), then `FINOPSMIND_LLM_PROVIDER=ollama`.
 
@@ -86,7 +99,7 @@ Rules: idle compute (FM-001), rightsizing (FM-002), non-prod 24x7 (FM-003), unat
 
 ## Status and roadmap
 
-**v0.2 (now):** seven MCP modules (cost, Salesforce, Oracle Fusion, S/4HANA, app modernisation, remediation), supervisor plus five worker agents, self-learning loop, approval queue, nine rules, five LLM providers, FastAPI, tests, CI, Terraform for both clouds.
+**v0.2 (now):** React UI (overview, approvals, agent trace, 6R), seven MCP modules (cost, Salesforce, Oracle Fusion, S/4HANA, app modernisation, remediation), supervisor plus five worker agents, self-learning loop, approval queue, nine rules, five LLM providers, FastAPI, tests, CI, Terraform for both clouds.
 
 **Next:**
 - [ ] AWS and Azure connectors completed (CloudWatch utilisation, Resource Graph inventory)

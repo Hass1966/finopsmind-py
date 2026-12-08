@@ -47,8 +47,14 @@ def build_server() -> MCPServer:
     @server.tool()
     def submit(decisions: list[dict]) -> dict:
         """Queue policy decisions. Items the policy allows run immediately; the rest wait for approval."""
-        ran, waiting = 0, 0
+        ran, waiting, skipped = 0, 0, 0
+        handled = {(i["finding"]["rule_id"], i["finding"]["resource_id"]) for i in queue.values()}
         for d in decisions:
+            key = (d["finding"]["rule_id"], d["finding"]["resource_id"])
+            if key in handled:  # idempotent across runs: the same finding is never queued twice
+                skipped += 1
+                continue
+            handled.add(key)
             aid = f"ACT-{next(ids):04d}"
             item = {"id": aid, "finding": d["finding"], "outcome": d["outcome"], "status": "pending_approval"}
             queue[aid] = item
@@ -57,7 +63,8 @@ def build_server() -> MCPServer:
                 ran += 1
             else:
                 waiting += 1
-        return {"executed_or_ticketed": ran, "pending_approval": waiting, "dry_run": dry_run}
+        return {"executed_or_ticketed": ran, "pending_approval": waiting, "already_handled": skipped,
+                "dry_run": dry_run}
 
     @server.tool()
     def pending() -> list[dict]:
