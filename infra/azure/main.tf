@@ -152,10 +152,13 @@ resource "azurerm_container_app_environment" "env" {
 
 locals {
   services = {
-    api    = { command = ["finopsmind-api"], port = 8080, external = true }
-    cost   = { command = ["finopsmind-cost-mcp", "--http"], port = 8000, external = false }
-    crm    = { command = ["finopsmind-crm-mcp", "--http"], port = 8000, external = false }
-    appmod = { command = ["finopsmind-appmod-mcp", "--http"], port = 8000, external = false }
+    api         = { command = ["finopsmind-api"], port = 8080, external = true }
+    cost        = { command = ["finopsmind-cost-mcp", "--http"], port = 8000, external = false }
+    salesforce  = { command = ["finopsmind-salesforce-mcp", "--http"], port = 8000, external = false }
+    oracle      = { command = ["finopsmind-oracle-mcp", "--http"], port = 8000, external = false }
+    sap         = { command = ["finopsmind-sap-mcp", "--http"], port = 8000, external = false }
+    appmod      = { command = ["finopsmind-appmod-mcp", "--http"], port = 8000, external = false }
+    remediation = { command = ["finopsmind-remediation-mcp", "--http"], port = 8000, external = false }
   }
 }
 

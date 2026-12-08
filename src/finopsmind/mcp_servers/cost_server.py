@@ -7,6 +7,7 @@ Run as a service (HTTP):  finopsmind-cost-mcp --http   (streamable HTTP, for ECS
 from __future__ import annotations
 
 import sys
+from datetime import timedelta
 
 from mcp.server.mcpserver import MCPServer
 
@@ -29,9 +30,9 @@ def build_server(store: Store | None = None) -> MCPServer:
 
     @server.tool()
     def ingest(resources: list[dict], costs: list[dict]) -> dict:
-        """Import resources and daily cost records from any source (cloud bill, SaaS, ERP)."""
+        """Import resources and daily cost records from any source (cloud bill, SaaS, ERP). Idempotent."""
         n_r = store.upsert_resources([Resource(**r) for r in resources])
-        n_c = store.add_costs([CostRecord(**c) for c in costs])
+        n_c = store.add_costs([CostRecord(**c) for c in costs], replace=True)
         return {"resources": n_r, "cost_records": n_c}
 
     @server.tool()
@@ -66,6 +67,48 @@ def build_server(store: Store | None = None) -> MCPServer:
             "total_monthly_saving": round(sum(d.finding.monthly_saving for d in decisions), 2),
             "decisions": by_outcome,
         }
+
+    @server.tool()
+    def spend_anomalies(recent_days: int = 5, baseline_days: int = 25, threshold: float = 1.5) -> list[dict]:
+        """Resources whose recent average daily cost is at least `threshold` x their baseline, plus new spend."""
+        last = store.latest_day()
+        if last is None:
+            return []
+        recent = store.window_avg(last - timedelta(days=recent_days - 1), last)
+        base = store.window_avg(
+            last - timedelta(days=recent_days + baseline_days - 1), last - timedelta(days=recent_days)
+        )
+        out = []
+        for rid, r_avg in recent.items():
+            b_avg = base.get(rid)
+            if b_avg is None:
+                out.append({"resource_id": rid, "kind": "new_spend", "recent_daily": round(r_avg, 2)})
+            elif b_avg > 0 and r_avg / b_avg >= threshold:
+                out.append({"resource_id": rid, "kind": "spike", "ratio": round(r_avg / b_avg, 2),
+                            "recent_daily": round(r_avg, 2), "baseline_daily": round(b_avg, 2)})
+        return sorted(out, key=lambda a: -a.get("ratio", 0))
+
+    @server.tool()
+    def learn(anomalies: list[dict], confirm_after: int = 2) -> dict:
+        """Self-learning loop: remember anomaly patterns across runs. A pattern seen `confirm_after` times is
+        promoted from candidate to confirmed. Confirmed patterns are reported, never auto-actioned."""
+        known = {p["key"]: p for p in store.get_patterns()}
+        new, confirmed = [], []
+        for a in anomalies:
+            key = f"{a['kind']}:{a['resource_id']}"
+            prev = known.get(key)
+            if prev and prev["status"] == "dismissed":
+                continue
+            seen = (prev["seen"] + 1) if prev else 1
+            status = "confirmed" if seen >= confirm_after else "candidate"
+            store.save_pattern(key, a["kind"], a["resource_id"], status, seen, a)
+            (confirmed if status == "confirmed" else new).append(key)
+        return {"new_candidates": new, "confirmed": confirmed, "total_known": len(store.get_patterns())}
+
+    @server.tool()
+    def patterns() -> list[dict]:
+        """Everything the learning loop has learned so far."""
+        return store.get_patterns()
 
     return server
 

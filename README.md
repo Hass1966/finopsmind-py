@@ -1,41 +1,44 @@
 # FinOpsMind
 
-**Agentic FinOps and technology cost platform, built from MCP modules, deployable natively on AWS or Azure.**
+**Agentic technology cost platform (FinOps plus TBM), built from MCP modules and supervised agents, deployable natively on AWS or Azure.**
 
-FinOpsMind brings cloud spend (AWS, Azure) and SaaS licence spend (Salesforce) into one model, finds savings with a deterministic rules engine, decides what an agent may act on through a risk policy, and links run cost to an application portfolio to recommend modernisation (6R). An LLM explains the results in plain English, grounded only in the data.
+FinOpsMind brings cloud spend (AWS, Azure), SaaS licence spend (Salesforce) and IT supplier spend from ERPs (Oracle Fusion, SAP S/4HANA) into one model. Five worker agents ingest it, find savings, learn new spend patterns, fix what policy allows and link cost to the application portfolio for modernisation decisions. A supervisor agent polices them all. An LLM explains the results in plain English, and is checked against the data before anyone reads it.
 
-> Open source Python rewrite of my original FinOpsMind (Rust). All data in this repo is synthetic: a fictional insurer, *Northwind Mutual*.
+> Open source Python rewrite of my original FinOpsMind (Rust). All data in this repo is synthetic: a fictional insurer, *Northwind Mutual*, with an Oracle Fusion ledger and an acquired broker on S/4HANA.
 
 ## Why it is built this way
 
 | Design choice | Why |
 |---|---|
-| Every module is an **MCP server** | Modules share no database; any MCP client (Claude, Copilot, a custom agent) can use them, and other products can reuse them. See [ADR 0001](docs/adr/0001-mcp-as-module-boundary.md). |
-| **Rules decide, the LLM explains** | No hallucinated savings. Every number traces to a rule ID and cost records. See [ADR 0002](docs/adr/0002-rules-decide-llm-explains.md). |
-| **Risk policy with human in the loop** | Low risk actions can be auto applied; deletes and high risk changes always need approval. Dry run by default. |
+| Every module is an **MCP server** | Modules share no database; any MCP client (Claude, Copilot, a custom agent) can use them, and other products can reuse them. [ADR 0001](docs/adr/0001-mcp-as-module-boundary.md) |
+| **One contract for every spend source** | Salesforce, Oracle Fusion and S/4HANA all expose `spend_snapshot`. A new source is one connector and a five line server. |
+| **Rules decide, the LLM explains** | No hallucinated savings. Every number traces to a rule ID and cost records. [ADR 0002](docs/adr/0002-rules-decide-llm-explains.md) |
+| **Small agents under a supervisor** | Isolation, circuit breaker, plausibility and groundedness checks, alert escalation. [ADR 0003](docs/adr/0003-supervised-agents.md) |
+| **Human in the loop** | Deletes and high risk changes always need a named approver. Dry run by default. |
 | **One codebase, two clouds** | Bedrock, ECS and RDS on AWS; Azure OpenAI, Container Apps and PostgreSQL Flexible Server on Azure; Ollama locally. |
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-  user([Analyst]) --> api[API]
-  api --> orch[Orchestrator agent]
-  orch -- MCP --> crm[CRM module<br/>Salesforce]
-  orch -- MCP --> cost[Cost module<br/>rules + risk policy]
-  orch -- MCP --> appmod[App modernisation<br/>6R]
-  orch --> llm[(Bedrock / Azure OpenAI / Ollama)]
+  api[API] --> sup[Supervisor agent]
+  sup --> ing[Ingestion] & det[Detection] & lrn[Learning loop] & rem[Remediation] & mod[Modernisation]
+  ing -- MCP --> sf[Salesforce] & ora[Oracle Fusion] & sap[S/4HANA]
+  ing & det & lrn & mod -- MCP --> cost[Cost module<br/>rules, policy, patterns]
+  mod -- MCP --> appmod[App modernisation]
+  rem -- MCP --> remmcp[Remediation<br/>approval queue]
+  sup --> llm[(Bedrock / Azure OpenAI / Ollama)]
   cost --> db[(PostgreSQL)]
 ```
 
-Full logical view, agent sequence, and AWS and Azure deployment diagrams: **[docs/architecture.md](docs/architecture.md)**.
+Full logical view, agent table, agent sequence, source integration details, and AWS and Azure deployment diagrams: **[docs/architecture.md](docs/architecture.md)**.
 
 ## Quick start (local, no cloud account needed)
 
 ```bash
 pip install -e ".[dev]"
-finopsmind-seed                 # synthetic estate: 35 resources across AWS, Azure, Salesforce
-pytest                          # rules, policy, MCP contracts, end to end agent run
+finopsmind-seed                 # synthetic cloud estate (SaaS and ERP spend arrive via source modules)
+pytest                          # rules, policy, MCP contracts, agents and supervisor guardrails
 finopsmind-api                  # http://localhost:8080/docs  then POST /review
 ```
 
@@ -50,21 +53,29 @@ Use a module from any MCP client, for example Claude Desktop:
 ## Example review (synthetic data)
 
 ```
-39 findings, total monthly saving GBP 16,589.72. Needs approval: 8.
-broker-gateway   repurchase   GBP 39,233/month   commodity capability, SaaS likely cheaper
-claims-portal    refactor     GBP 2,185/month    high value, poor technical health
-data-lake        retire       GBP 1,744/month    low value relative to run cost
+41 findings, total monthly saving GBP 19,271.66 against monthly spend of GBP 71,888.94.
+Needs approval: 16. Spend anomalies: 1.
+
+Sources:    salesforce (1 licence pool), oracle_fusion (3 IT suppliers), s4hana (2 IT suppliers)
+Anomaly:    aws-vm-004 daily cost up 3.0x on its baseline (learning loop candidate)
+Supervisor: 8 auto actions over the limit of 25; sent for approval instead
+6R:         broker-gateway repurchase, claims-portal refactor, data-lake retire
 ```
 
 ## Modules and tools
 
 | Module | MCP tools |
 |---|---|
-| Cost | `ingest`, `cost_summary`, `app_costs`, `find_savings`, `plan_actions` |
-| CRM (Salesforce) | `licence_snapshot` |
+| Cost | `ingest`, `cost_summary`, `app_costs`, `find_savings`, `plan_actions`, `spend_anomalies`, `learn`, `patterns` |
+| Salesforce | `spend_snapshot` |
+| Oracle Fusion | `spend_snapshot` |
+| SAP S/4HANA | `spend_snapshot` |
 | App modernisation | `portfolio`, `recommend` |
+| Remediation | `submit`, `pending`, `approve`, `reject`, `history` |
 
-Rules: idle compute (FM-001), rightsizing (FM-002), non-prod 24x7 (FM-003), unattached disks (FM-004), cold object storage (FM-005), missing cost allocation tags (FM-006), inactive SaaS licences (FM-007).
+Each source module runs on synthetic data until its credentials are set (see the module docstrings), then switches to live.
+
+Rules: idle compute (FM-001), rightsizing (FM-002), non-prod 24x7 (FM-003), unattached disks (FM-004), cold object storage (FM-005), missing cost allocation tags (FM-006), inactive SaaS licences (FM-007), contract renewal due (FM-008), same supplier contracted in more than one ERP (FM-009).
 
 ## Deploy
 
@@ -75,12 +86,12 @@ Rules: idle compute (FM-001), rightsizing (FM-002), non-prod 24x7 (FM-003), unat
 
 ## Status and roadmap
 
-**v0.1 (now):** core model, rules engine, risk policy, three MCP modules, orchestrator, five LLM providers, FastAPI, tests, CI, Terraform for both clouds.
+**v0.2 (now):** seven MCP modules (cost, Salesforce, Oracle Fusion, S/4HANA, app modernisation, remediation), supervisor plus five worker agents, self-learning loop, approval queue, nine rules, five LLM providers, FastAPI, tests, CI, Terraform for both clouds.
 
 **Next:**
 - [ ] AWS and Azure connectors completed (CloudWatch utilisation, Resource Graph inventory)
 - [ ] OpenTelemetry tracing of every MCP call; LLM groundedness evals in CI
-- [ ] Approval gated remediation executor (schedule, rightsize, archive)
+- [ ] Live executors behind the approval queue (schedule, rightsize, archive) and a ServiceNow change module
 - [ ] Tool calling agent mode for free form questions
 - [ ] A2A interface so external agents can request a review
 - [ ] More modules: ServiceNow CMDB, Oracle ERP, database consolidation

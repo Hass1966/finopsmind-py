@@ -34,11 +34,11 @@ class FakeLLM:
     name = "fake"
 
     def complete(self, question: str, facts: dict) -> str:
-        plan = facts.get("plan", {})
-        n = sum(len(v) for v in plan.get("decisions", {}).values())
+        s = facts.get("summary", {})
         return (
-            f"{n} findings, total monthly saving GBP {plan.get('total_monthly_saving', 0)}. "
-            f"Needs approval: {len(plan.get('decisions', {}).get('needs_approval', []))}."
+            f"{s.get('findings', 0)} findings, total monthly saving GBP {s.get('total_monthly_saving', 0)} "
+            f"against monthly spend of GBP {s.get('monthly_spend', 0)}. "
+            f"Needs approval: {s.get('needs_approval', 0)}. Spend anomalies: {s.get('anomalies', 0)}."
         )
 
 

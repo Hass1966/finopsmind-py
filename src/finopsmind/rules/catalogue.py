@@ -92,7 +92,7 @@ def cold_object_storage(r: Resource, cost: float) -> Finding | None:
 
 def missing_tags(r: Resource, cost: float) -> Finding | None:
     missing = [t for t in REQUIRED_TAGS if t not in r.tags]
-    if missing and r.provider.value != "saas":
+    if missing and r.provider.value not in {"saas", "erp"}:
         return Finding(
             rule_id="FM-006",
             resource_id=r.id,
@@ -123,6 +123,50 @@ def unused_saas_licences(r: Resource, cost: float) -> Finding | None:
     return None
 
 
+def contract_renewal_due(r: Resource, cost: float) -> Finding | None:
+    if r.service == "it_contract" and r.renewal_days is not None and r.renewal_days <= 90:
+        return Finding(
+            rule_id="FM-008",
+            resource_id=r.id,
+            title=f"{r.vendor} renews in {r.renewal_days} days",
+            detail="Benchmark and renegotiate before auto renewal; target 10% reduction.",
+            action=ActionType.RENEGOTIATE,
+            monthly_saving=round(cost * 0.10, 2),
+            risk=1,
+            evidence={"renewal_days": r.renewal_days, "source_system": r.source_system},
+        )
+    return None
+
+
+def duplicate_supplier(items: list[Resource], monthly: dict[str, float]) -> list[Finding]:
+    """Estate rule: the same IT supplier contracted in more than one ERP (e.g. after an acquisition)."""
+    by_vendor: dict[str, list[Resource]] = {}
+    for r in items:
+        if r.service == "it_contract" and r.vendor:
+            by_vendor.setdefault(r.vendor, []).append(r)
+    out = []
+    for vendor, rs in by_vendor.items():
+        systems = {r.source_system for r in rs}
+        if len(systems) > 1:
+            total = sum(monthly.get(r.id, 0.0) for r in rs)
+            smallest = min(rs, key=lambda r: monthly.get(r.id, 0.0))
+            out.append(
+                Finding(
+                    rule_id="FM-009",
+                    resource_id=smallest.id,
+                    title=f"{vendor} contracted in {len(systems)} ERPs",
+                    detail="Consolidate onto one enterprise agreement; volume discount assumed at 15%.",
+                    action=ActionType.CONSOLIDATE,
+                    monthly_saving=round(total * 0.15, 2),
+                    risk=2,
+                    evidence={"systems": sorted(s for s in systems if s), "combined_monthly": round(total, 2)},
+                )
+            )
+    return out
+
+
+ESTATE_RULES = [duplicate_supplier]
+
 ALL_RULES = [
     idle_compute,
     rightsize_compute,
@@ -131,4 +175,5 @@ ALL_RULES = [
     cold_object_storage,
     missing_tags,
     unused_saas_licences,
+    contract_renewal_due,
 ]

@@ -15,8 +15,9 @@ def default_rules() -> list[Rule]:
 
 
 class RuleEngine:
-    def __init__(self, rules: Iterable[Rule] | None = None):
+    def __init__(self, rules: Iterable[Rule] | None = None, estate_rules: Iterable | None = None):
         self.rules = list(rules) if rules is not None else default_rules()
+        self.estate_rules = list(estate_rules) if estate_rules is not None else list(catalogue.ESTATE_RULES)
 
     def evaluate(self, items: list[Resource], monthly_cost: dict[str, float]) -> list[Finding]:
         findings: list[Finding] = []
@@ -26,4 +27,6 @@ class RuleEngine:
                 f = rule(r, cost)
                 if f is not None:
                     findings.append(f)
+        for estate_rule in self.estate_rules:
+            findings.extend(estate_rule(items, monthly_cost))
         return sorted(findings, key=lambda f: -f.monthly_saving)

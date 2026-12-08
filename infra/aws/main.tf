@@ -170,10 +170,13 @@ resource "aws_iam_role_policy_attachment" "exec" {
 
 locals {
   services = {
-    api    = { command = ["finopsmind-api"], port = 8080 }
-    cost   = { command = ["finopsmind-cost-mcp", "--http"], port = 8000 }
-    crm    = { command = ["finopsmind-crm-mcp", "--http"], port = 8000 }
-    appmod = { command = ["finopsmind-appmod-mcp", "--http"], port = 8000 }
+    api         = { command = ["finopsmind-api"], port = 8080 }
+    cost        = { command = ["finopsmind-cost-mcp", "--http"], port = 8000 }
+    salesforce  = { command = ["finopsmind-salesforce-mcp", "--http"], port = 8000 }
+    oracle      = { command = ["finopsmind-oracle-mcp", "--http"], port = 8000 }
+    sap         = { command = ["finopsmind-sap-mcp", "--http"], port = 8000 }
+    appmod      = { command = ["finopsmind-appmod-mcp", "--http"], port = 8000 }
+    remediation = { command = ["finopsmind-remediation-mcp", "--http"], port = 8000 }
   }
 }
 

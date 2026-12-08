@@ -25,8 +25,11 @@ dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
 
 [project.scripts]
 finopsmind-cost-mcp = "finopsmind.mcp_servers.cost_server:main"
-finopsmind-crm-mcp = "finopsmind.mcp_servers.crm_server:main"
+finopsmind-salesforce-mcp = "finopsmind.mcp_servers.crm_server:main"
 finopsmind-appmod-mcp = "finopsmind.mcp_servers.appmod_server:main"
+finopsmind-oracle-mcp = "finopsmind.mcp_servers.oracle_server:main"
+finopsmind-sap-mcp = "finopsmind.mcp_servers.sap_server:main"
+finopsmind-remediation-mcp = "finopsmind.mcp_servers.remediation_server:main"
 finopsmind-api = "finopsmind.api.app:main"
 finopsmind-seed = "finopsmind.connectors.synthetic:main"
 

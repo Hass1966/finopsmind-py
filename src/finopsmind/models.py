@@ -13,6 +13,7 @@ class Provider(StrEnum):
     AZURE = "azure"
     GCP = "gcp"
     SAAS = "saas"  # e.g. Salesforce, ServiceNow licences
+    ERP = "erp"  # IT spend booked in Oracle Fusion or SAP S/4HANA (contracts, support, hardware)
 
 
 class Resource(BaseModel):
@@ -31,6 +32,9 @@ class Resource(BaseModel):
     always_on: bool | None = None
     seats_assigned: int | None = None
     seats_active: int | None = None
+    vendor: str | None = None  # supplier, for ERP sourced IT spend
+    source_system: str | None = None  # oracle_fusion | s4hana | salesforce | aws | azure
+    renewal_days: int | None = None  # days until contract renewal
 
 
 class CostRecord(BaseModel):
@@ -47,6 +51,8 @@ class ActionType(StrEnum):
     ARCHIVE = "archive"
     TAG = "tag"
     RECLAIM_LICENCE = "reclaim_licence"
+    RENEGOTIATE = "renegotiate"
+    CONSOLIDATE = "consolidate"
     REVIEW = "review"
 
 

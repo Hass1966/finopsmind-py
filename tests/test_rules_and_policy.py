@@ -31,8 +31,23 @@ def test_saas_licence_saving_is_per_unused_seat():
 
 
 def test_engine_on_synthetic_estate_finds_every_rule(store):
+    from datetime import date, timedelta
+
+    from finopsmind.connectors.synthetic import SyntheticConnector, erp_snapshot
+
+    end = date.today()
+    start = end - timedelta(days=29)
+    syn = SyntheticConnector()
+    saas = [r for r in syn.fetch_resources() if r.provider.value == "saas"]
+    store.upsert_resources(saas)
+    store.add_costs([c for c in syn.fetch_costs(start, end) if c.resource_id == "sfdc-sales-cloud"])
+    for system in ("oracle_fusion", "s4hana"):
+        res, costs = erp_snapshot(system, start, end)
+        store.upsert_resources(res)
+        store.add_costs(costs)
     findings = RuleEngine().evaluate(store.list_resources(), store.monthly_cost_by_resource())
-    assert {f.rule_id for f in findings} >= {"FM-001", "FM-002", "FM-003", "FM-004", "FM-005", "FM-006", "FM-007"}
+    expected = {f"FM-00{i}" for i in range(1, 10)}
+    assert {f.rule_id for f in findings} >= expected
     assert findings == sorted(findings, key=lambda f: -f.monthly_saving)
 
 

@@ -11,8 +11,46 @@ from datetime import date, timedelta
 from ..config import get_settings
 from ..models import CostRecord, Provider, Resource
 from ..store import Store
+from .erp_common import InvoiceLine, amortise, to_resources
 
 APPS = ["claims-portal", "policy-admin", "fraud-scoring", "broker-gateway", "data-lake"]
+SPIKE_RESOURCE = "aws-vm-004"  # a cost spike in the last 5 days, for the learning loop agent to find
+CC_TO_APP = {"CC-210": "claims-portal", "CC-220": "policy-admin", "CC-300": "data-lake"}
+
+# IT suppliers as booked in each ERP. The UK insurer runs Oracle Fusion; its acquired Irish broker runs
+# S/4HANA. "Fabrikam Observability" is contracted twice, once in each ledger: a consolidation opportunity.
+ERP_SUPPLIERS = {
+    "oracle_fusion": [
+        ("Fabrikam Observability", 9000.0, 30, "CC-210"),
+        ("Contoso Backup Services", 4200.0, 30, "CC-220"),
+        ("Northwind Print Managed Service", 2600.0, 30, None),
+    ],
+    "s4hana": [
+        ("Fabrikam Observability", 5400.0, 30, "CC-300"),
+        ("Tailspin Document Archive", 3100.0, 30, "CC-220"),
+    ],
+}
+# Contracts close to renewal (days), used by the renegotiation rule.
+RENEWALS = {"Contoso Backup Services": 45, "Tailspin Document Archive": 200}
+
+
+def erp_lines(system: str, start: date, end: date) -> list[InvoiceLine]:
+    """Monthly invoices covering the window, as an ERP would hold them."""
+    out, d = [], start - timedelta(days=30)
+    while d <= end:
+        for supplier, amount, period, cc in ERP_SUPPLIERS[system]:
+            out.append(InvoiceLine(supplier, amount, d, period, cc, "IT services"))
+        d += timedelta(days=30)
+    return out
+
+
+def erp_snapshot(system: str, start: date, end: date) -> tuple[list[Resource], list[CostRecord]]:
+    lines = erp_lines(system, start, end)
+    resources = to_resources(lines, system, CC_TO_APP)
+    for r in resources:
+        r.renewal_days = RENEWALS.get(r.vendor or "")
+        r.tags.setdefault("owner", "it-procurement")
+    return resources, amortise(lines, system, start, end)
 
 
 class SyntheticConnector:
@@ -99,17 +137,22 @@ class SyntheticConnector:
                 daily = base[r.service] * (1 + self.rng.uniform(-0.1, 0.1))
                 if r.size and ("2x" in r.size or "D8" in r.size):
                     daily *= 2
+                if r.id == SPIKE_RESOURCE and day > end - timedelta(days=5):
+                    daily *= 3
                 records.append(CostRecord(resource_id=r.id, day=day, amount=round(daily, 2)))
             day += timedelta(days=1)
         return records
 
 
 def seed(store: Store, days: int = 30) -> dict[str, int]:
+    """Seed the cloud estate (AWS, Azure). SaaS and ERP spend arrive through their own source modules."""
     conn = SyntheticConnector()
     end = date.today()
     store.reset()
-    n_res = store.upsert_resources(conn.fetch_resources())
-    n_cost = store.add_costs(conn.fetch_costs(end - timedelta(days=days - 1), end))
+    cloud = [r for r in conn.fetch_resources() if r.provider in {Provider.AWS, Provider.AZURE}]
+    ids = {r.id for r in cloud}
+    n_res = store.upsert_resources(cloud)
+    n_cost = store.add_costs([c for c in conn.fetch_costs(end - timedelta(days=days - 1), end) if c.resource_id in ids])
     return {"resources": n_res, "cost_records": n_cost}
 
 
