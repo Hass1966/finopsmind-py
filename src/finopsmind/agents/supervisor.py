@@ -23,6 +23,7 @@ import httpx
 from mcp.client.client import Client
 
 from ..llm import LLM
+from ..secret_store import get_secret
 from .base import Alert, RunContext, TraceStep
 from .workers import DetectionAgent, IngestionAgent, LearningAgent, ModernisationAgent, RemediationAgent
 
@@ -170,7 +171,7 @@ class Supervisor:
 
     @staticmethod
     def _escalate(alerts: list[Alert]) -> None:
-        url = os.getenv("FINOPSMIND_ALERT_WEBHOOK")
+        url = get_secret("FINOPSMIND_ALERT_WEBHOOK")  # webhook URLs carry a token
         if url and alerts:
             try:
                 httpx.post(url, json={"text": "\n".join(f"[{a.severity}] {a.agent}: {a.message}" for a in alerts)},

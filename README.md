@@ -90,11 +90,24 @@ Each source module runs on synthetic data until its credentials are set (see the
 
 Rules: idle compute (FM-001), rightsizing (FM-002), non-prod 24x7 (FM-003), unattached disks (FM-004), cold object storage (FM-005), missing cost allocation tags (FM-006), inactive SaaS licences (FM-007), contract renewal due (FM-008), same supplier contracted in more than one ERP (FM-009).
 
+## Bedrock, secrets and switching models
+
+* **Bedrock with no keys.** The ECS task role may invoke only an approved list of models, through a private VPC endpoint, with a guardrail and invocation logging on every call.
+* **Secrets in a separate security account.** Integration tokens are encrypted with that account's KMS key and readable only by the task role from inside the VPC. Nothing secret is in the code, image, task definition or Terraform state.
+* **Models are configuration.** The live model id sits in SSM Parameter Store. `finopsmind-eval` compares candidates on identical facts (groundedness, coverage, latency, cost) before one is promoted.
+
+```bash
+finopsmind-eval --models fake:fake,ollama:llama3.1            # locally
+finopsmind-eval --models bedrock:eu.amazon.nova-lite-v1:0,bedrock:eu.anthropic.claude-haiku-4-5-20251001-v1:0
+```
+
+Full explanation: [docs/aws-bedrock-and-secrets.md](docs/aws-bedrock-and-secrets.md), ADR [0004](docs/adr/0004-bedrock-access-and-model-switching.md) and [0005](docs/adr/0005-secrets-in-a-security-account.md).
+
 ## Deploy
 
 | Cloud | IaC | Runtime |
 |---|---|---|
-| AWS | [`infra/aws`](infra/aws/main.tf) | ALB, ECS Fargate across 2 AZs, RDS PostgreSQL Multi-AZ, Bedrock via IAM role |
+| AWS | [`infra/aws`](infra/aws/main.tf) | ALB (HTTPS), ECS Fargate across 2 AZs from ECR, RDS PostgreSQL Multi-AZ, Bedrock via IAM role and VPC endpoint, secrets in a separate security account |
 | Azure | [`infra/azure`](infra/azure/main.tf) | Container Apps (zone redundant), PostgreSQL Flexible Server HA, Azure OpenAI via managed identity |
 
 ## Status and roadmap
@@ -103,7 +116,8 @@ Rules: idle compute (FM-001), rightsizing (FM-002), non-prod 24x7 (FM-003), unat
 
 **Next:**
 - [ ] AWS and Azure connectors completed (CloudWatch utilisation, Resource Graph inventory)
-- [ ] OpenTelemetry tracing of every MCP call; LLM groundedness evals in CI
+- [x] LLM groundedness evals in CI and a model comparison harness (`finopsmind-eval`)
+- [ ] OpenTelemetry tracing of every MCP call
 - [ ] Live executors behind the approval queue (schedule, rightsize, archive) and a ServiceNow change module
 - [ ] Tool calling agent mode for free form questions
 - [ ] A2A interface so external agents can request a review

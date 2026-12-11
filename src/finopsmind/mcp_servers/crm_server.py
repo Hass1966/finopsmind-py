@@ -15,6 +15,7 @@ from mcp.server.mcpserver import MCPServer
 
 from ..connectors.salesforce import SalesforceConnector
 from ..connectors.synthetic import SyntheticConnector
+from ..secret_store import get_secret
 from .source import build_source_server, run
 
 
@@ -26,7 +27,7 @@ def _synthetic(start: date, end: date):
 
 
 def _live():
-    url, token = os.getenv("FINOPSMIND_SFDC_INSTANCE_URL"), os.getenv("FINOPSMIND_SFDC_TOKEN")
+    url, token = os.getenv("FINOPSMIND_SFDC_INSTANCE_URL"), get_secret("FINOPSMIND_SFDC_TOKEN")
     if not (url and token):
         return None
     conn = SalesforceConnector(url, token, json.loads(os.getenv("FINOPSMIND_SFDC_PRICES", '{"Salesforce": 150}')))

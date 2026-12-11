@@ -13,11 +13,12 @@ from mcp.server.mcpserver import MCPServer
 
 from ..connectors.s4hana import S4HanaConnector
 from ..connectors.synthetic import CC_TO_APP, erp_snapshot
+from ..secret_store import get_secret
 from .source import build_source_server, run
 
 
 def _live():
-    url, token = os.getenv("FINOPSMIND_S4_URL"), os.getenv("FINOPSMIND_S4_TOKEN")
+    url, token = os.getenv("FINOPSMIND_S4_URL"), get_secret("FINOPSMIND_S4_TOKEN")
     if not (url and token):
         return None
     conn = S4HanaConnector(url, token, json.loads(os.getenv("FINOPSMIND_S4_IT_GL_ACCOUNTS", "[]")), CC_TO_APP)

@@ -6,11 +6,17 @@ import os
 from dataclasses import dataclass, field
 
 
+def _database_url() -> str:
+    """Local: FINOPSMIND_DATABASE_URL or SQLite. AWS: built from the RDS managed secret (see secret_store)."""
+    from .secret_store import database_url_from_rds_secret, get_secret
+
+    return (database_url_from_rds_secret() or get_secret("FINOPSMIND_DATABASE_URL")
+            or "sqlite:///finopsmind.db")
+
+
 @dataclass(frozen=True)
 class Settings:
-    database_url: str = field(
-        default_factory=lambda: os.getenv("FINOPSMIND_DATABASE_URL", "sqlite:///finopsmind.db")
-    )
+    database_url: str = field(default_factory=lambda: _database_url())
     # ollama | bedrock | azure_openai | anthropic | fake
     llm_provider: str = field(default_factory=lambda: os.getenv("FINOPSMIND_LLM_PROVIDER", "fake"))
     llm_model: str = field(default_factory=lambda: os.getenv("FINOPSMIND_LLM_MODEL", "llama3.1"))

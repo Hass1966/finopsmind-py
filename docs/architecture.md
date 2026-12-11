@@ -105,46 +105,65 @@ Every MCP call is recorded in a trace (agent, module, tool, latency, success) re
 
 ## 5. AWS deployment (eu-west-2)
 
+![AWS deployment](images/aws-deployment.png)
+
 ```mermaid
 flowchart TB
-  internet([Users]) --> waf[AWS WAF] --> alb[Application Load Balancer<br/>public subnets, 2 AZs]
-  subgraph vpc[VPC 10.20.0.0/16]
-    subgraph aza[AZ a: private subnet]
-      api1[Fargate: API + agents]
-      core1[Fargate: Cost, AppMod,<br/>Remediation MCP]
-      src1[Fargate: Salesforce, Oracle,<br/>SAP MCP]
+  internet([Users]) --> alb[Application Load Balancer, HTTPS<br/>public subnets, 2 AZs]
+  subgraph wl[Workload account]
+    subgraph vpc[VPC 10.20.0.0/16]
+      subgraph aza[AZ a: private subnet]
+        api1[Fargate: API + agents]
+        core1[Fargate: Cost, AppMod,<br/>Remediation MCP]
+        src1[Fargate: Salesforce, Oracle,<br/>SAP MCP]
+      end
+      subgraph azb[AZ b: private subnet]
+        api2[Fargate: API + agents]
+        core2[Fargate: Cost, AppMod,<br/>Remediation MCP]
+        src2[Fargate: Salesforce, Oracle,<br/>SAP MCP]
+      end
+      vpce[VPC interface endpoints<br/>bedrock-runtime, secretsmanager,<br/>ssm, ecr, logs, sts]
+      subgraph data[Database subnets]
+        rdsp[(RDS PostgreSQL primary)]
+        rdss[(RDS standby, Multi-AZ)]
+      end
     end
-    subgraph azb[AZ b: private subnet]
-      api2[Fargate: API + agents]
-      core2[Fargate: Cost, AppMod,<br/>Remediation MCP]
-      src2[Fargate: Salesforce, Oracle,<br/>SAP MCP]
-    end
-    subgraph data[Database subnets]
-      rdsp[(RDS PostgreSQL primary)]
-      rdss[(RDS standby, Multi-AZ)]
-    end
+    ssm[SSM parameter<br/>active model id]
+    bedrock[Amazon Bedrock<br/>approved models, guardrail,<br/>invocation logging]
+    rdssecret[RDS managed secret]
+  end
+  subgraph sec[Security account]
+    sm[Secrets Manager<br/>integration tokens, webhook]
+    kms[KMS customer managed key]
   end
   alb --> api1 & api2
   api1 & api2 --> core1 & core2
   api1 & api2 --> src1 & src2
   core1 & core2 --> rdsp
   rdsp -. sync replication .- rdss
-  api1 & api2 --> bedrock[Amazon Bedrock<br/>IAM task role]
-  core1 & core2 --> ce[Cost Explorer / CloudWatch]
+  api1 & api2 & core1 & src1 --> vpce
+  vpce --> bedrock
+  vpce --> ssm
+  vpce --> sm
+  vpce --> rdssecret
+  sm -. encrypted by .- kms
   src1 & src2 --> nat[NAT gateways] --> saas[Salesforce, Oracle Fusion,<br/>S/4HANA APIs]
-  sm[Secrets Manager<br/>source API credentials] -.-> src1 & src2
-  cw[CloudWatch Logs + Container Insights] -.-> vpc
 ```
 
-| Tier | Service | Resilience |
+| Tier | Service | Resilience and security |
 |---|---|---|
-| Edge | WAF, ALB | Multi-AZ |
-| Compute | ECS Fargate, one service per module (7 services) | 2 tasks per service, one per AZ, autoscaling |
-| Data | RDS PostgreSQL 16 | Multi-AZ, encrypted, 7 day backups |
-| AI | Amazon Bedrock | Regional managed service, invoked by task role |
-| Secrets | Secrets Manager | Source system credentials; DB password rotated by RDS |
+| Edge | ALB with TLS 1.3 policy (add AWS WAF per environment) | Multi-AZ |
+| Compute | ECS Fargate, one service per module (7 services), one image from ECR | 2 tasks per service, one per AZ |
+| Data | RDS PostgreSQL 16 | Multi-AZ, encrypted, 7 day backups, password managed and rotated by RDS |
+| AI | Amazon Bedrock via EU inference profiles | Task role allow list, VPC endpoint, guardrail, invocation logging |
+| Model choice | SSM Parameter Store | Changed after `finopsmind-eval`; app and IAM allow lists |
+| Secrets | Secrets Manager in a separate security account | Customer managed KMS key; readable only by the task role through the VPC endpoint |
+| Private AWS access | Interface endpoints and S3 gateway endpoint | Bedrock, secrets, parameters and images never cross the internet |
 | Egress | NAT gateway per AZ | Outbound to SaaS and ERP APIs only |
-| Ops | CloudWatch Logs, Container Insights | 30 day retention |
+| Ops | CloudWatch Logs, Container Insights, CloudTrail | 30 day app logs, 90 day model invocation logs |
+
+Bedrock access, secrets and model switching are explained in detail in
+[aws-bedrock-and-secrets.md](aws-bedrock-and-secrets.md), with decisions in ADR 0004 and ADR 0005.
 
 ## 6. Azure deployment (uksouth)
 
@@ -172,12 +191,12 @@ flowchart TB
 
 | Tier | AWS | Azure |
 |---|---|---|
-| Edge | WAF + ALB | Front Door + WAF, Container Apps ingress |
+| Edge | ALB (add WAF) | Front Door + WAF, Container Apps ingress |
 | Compute | ECS Fargate | Azure Container Apps |
 | Database | RDS PostgreSQL Multi-AZ | PostgreSQL Flexible Server, zone redundant HA |
 | LLM | Bedrock | Azure OpenAI (or Microsoft Foundry) |
 | Identity | IAM task role | User assigned managed identity |
-| Secrets | Secrets Manager | Key Vault |
+| Secrets | Secrets Manager, separate security account | Key Vault |
 | Observability | CloudWatch | Log Analytics / Application Insights |
 | IaC | `infra/aws` (Terraform) | `infra/azure` (Terraform) |
 
@@ -196,6 +215,8 @@ All three are read only. Credentials live in Secrets Manager or Key Vault and ar
 * Read only access to clouds, SaaS and ERPs; only the remediation module can change anything, and only within policy.
 * Only the API is internet facing; MCP modules are internal to the VPC or VNet.
 * The LLM sees aggregated findings only, never credentials; its narrative is checked against the facts before anyone sees it.
+* No API keys for AWS services: the task role is the only identity. Integration secrets live in a separate security account and are fetched at runtime by ARN (`secret_store.py`); nothing secret is in code, images, task definitions or Terraform state.
+* Models are switched by configuration and compared with `finopsmind-eval` first; app and IAM allow lists both have to agree.
 * Full audit trail: trace of every MCP call, every remediation action with approver and timestamp.
 * All data in this repository is synthetic.
 

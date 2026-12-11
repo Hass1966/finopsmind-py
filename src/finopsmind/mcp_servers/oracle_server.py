@@ -13,11 +13,12 @@ from mcp.server.mcpserver import MCPServer
 
 from ..connectors.oracle_fusion import OracleFusionConnector
 from ..connectors.synthetic import CC_TO_APP, erp_snapshot
+from ..secret_store import get_secret
 from .source import build_source_server, run
 
 
 def _live():
-    url, token = os.getenv("FINOPSMIND_ORACLE_URL"), os.getenv("FINOPSMIND_ORACLE_TOKEN")
+    url, token = os.getenv("FINOPSMIND_ORACLE_URL"), get_secret("FINOPSMIND_ORACLE_TOKEN")
     if not (url and token):
         return None
     conn = OracleFusionConnector(url, token, json.loads(os.getenv("FINOPSMIND_ORACLE_IT_SUPPLIERS", "[]")), CC_TO_APP)

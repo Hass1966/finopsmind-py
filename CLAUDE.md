@@ -2,6 +2,8 @@
 
 Python 3.11+, MCP SDK 2.x (`from mcp.server.mcpserver import MCPServer`; `from mcp.client.client import Client`).
 
+AWS security design (Bedrock via task role, secrets in a security account, model switching and evals): docs/aws-bedrock-and-secrets.md, ADR 0004 and 0005. Never add secret values to code, Terraform or task definitions; use secret_store.get_secret.
+
 ## Rules
 * All data is synthetic. Never add real client, employer or personal data.
 * Rules decide, the LLM explains (docs/adr/0002). Never let model output choose an action.
